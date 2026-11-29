@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { User, Store, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import InputField from '../common/InputField';
 import SelectField from '../common/SelectField';
-import RecaptchaBox from '../common/RecaptchaBox';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import { getAssignedStores, loginAuditor, getSavedCredentials } from '../../services/authService';
 import { useAuth } from '../../context/AuthContext';
@@ -28,8 +27,6 @@ export default function LoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
-  const [recaptchaToken, setRecaptchaToken] = useState('');
-  const [recaptchaReset, setRecaptchaReset] = useState(0);
 
   // Modals
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -139,13 +136,6 @@ export default function LoginForm() {
       return;
     }
 
-    if (import.meta.env.VITE_RECAPTCHA_SITE_KEY && !recaptchaToken) {
-      const captchaErr = 'Please verify "I\'m not a robot" before signing in.';
-      setGeneralError(captchaErr);
-      toast.error(captchaErr, 'Verification Required');
-      return;
-    }
-
     setIsSubmitting(true);
 
     try {
@@ -153,8 +143,7 @@ export default function LoginForm() {
         username,
         store: selectedStore,
         password,
-        rememberPassword,
-        recaptchaToken
+        rememberPassword
       });
 
       if (result.success) {
@@ -164,7 +153,6 @@ export default function LoginForm() {
         const errMsg = result.message || 'Authentication failed. Please verify your details.';
         setGeneralError(errMsg);
         toast.error(errMsg, 'Login Failed');
-        setRecaptchaReset((k) => k + 1);
       }
     } catch {
       const netErr = 'A network error occurred while logging in. Please check your connection.';
@@ -346,9 +334,6 @@ export default function LoginForm() {
                 Forgot password?
               </button>
             </div>
-
-            {/* Google reCAPTCHA v2 Verification */}
-            <RecaptchaBox onChange={setRecaptchaToken} resetKey={recaptchaReset} />
 
             {/* Primary Login Button */}
             <div className="pt-2">
