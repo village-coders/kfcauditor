@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   LayoutGrid,
   FileText,
@@ -12,17 +12,140 @@ import {
   X,
   BookOpen,
   UserCheck,
-  Download
+  Download,
+  Bell,
+  BellOff,
+  BellRing,
+  Send
 } from 'lucide-react';
 import { useAuditPortal } from '../../context/AuditPortalContext';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import {
+  isPushSupported,
+  isIosDevice,
+  isStandalonePwa,
+  getNotificationPermission,
+  getExistingPushSubscription,
+  subscribeAuditorPush,
+  syncExistingPushSubscription,
+  unsubscribeAuditorPush,
+  sendTestPush
+} from '../../services/pushNotifications';
 import KfcProtocolModal from '../modals/KfcProtocolModal';
 import NewAuditModal from '../modals/NewAuditModal';
+
+const PUSH_BANNER_DISMISSED_KEY = 'kfc_auditor_push_banner_dismissed';
 
 export default function PortalLayout({ children, pageTitle, bgStyle = 'bg-[#f4f7f5]' }) {
   const { activeScreen, setActiveScreen, setShowProtocolModal } = useAuditPortal();
   const { currentUser, logout } = useAuth();
+  const toast = useToast();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const [pushSupported] = useState(() => isPushSupported());
+  const [pushPermission, setPushPermission] = useState(() => getNotificationPermission());
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMenuOpen, setPushMenuOpen] = useState(false);
+  const [pushBannerDismissed, setPushBannerDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(PUSH_BANNER_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const pushMenuRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    async function initPushState() {
+      if (!pushSupported) return;
+      const perm = getNotificationPermission();
+      if (!active) return;
+      setPushPermission(perm);
+
+      if (perm === 'granted' && currentUser?.username) {
+        const synced = await syncExistingPushSubscription(currentUser.username);
+        if (active) setPushEnabled(synced);
+      } else {
+        const sub = await getExistingPushSubscription();
+        if (active) setPushEnabled(Boolean(sub && perm === 'granted'));
+      }
+    }
+    initPushState();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.username, pushSupported]);
+
+  useEffect(() => {
+    if (!pushMenuOpen) return undefined;
+    const handleOutsideClick = (e) => {
+      if (pushMenuRef.current && !pushMenuRef.current.contains(e.target)) {
+        setPushMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [pushMenuOpen]);
+
+  const dismissPushBanner = () => {
+    setPushBannerDismissed(true);
+    try {
+      localStorage.setItem(PUSH_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleEnablePush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    try {
+      await subscribeAuditorPush(currentUser?.username);
+      setPushPermission(getNotificationPermission());
+      setPushEnabled(true);
+      dismissPushBanner();
+      toast.success(
+        'Native app notifications are now active on this device.',
+        'Notifications Enabled'
+      );
+    } catch (err) {
+      setPushPermission(getNotificationPermission());
+      toast.error(err?.message || 'Could not enable push notifications.', 'Notifications');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    try {
+      await unsubscribeAuditorPush();
+      setPushEnabled(false);
+      toast.info('Push notifications have been turned off for this device.', 'Notifications Off');
+    } catch (err) {
+      toast.error(err?.message || 'Could not disable notifications.', 'Notifications');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    try {
+      await sendTestPush(currentUser?.username);
+      toast.success('Test notification sent! Check your device notification tray.', 'Test Sent');
+      setPushMenuOpen(false);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to send test notification.', 'Test Failed');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const navItems = [
     { id: 'DASHBOARD', label: 'Dashboard', icon: LayoutGrid },
@@ -143,6 +266,40 @@ export default function PortalLayout({ children, pageTitle, bgStyle = 'bg-[#f4f7
 
             <button
               type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                if (pushEnabled) {
+                  handleDisablePush();
+                } else {
+                  handleEnablePush();
+                }
+              }}
+              disabled={pushBusy}
+              className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-emerald-50/80 hover:text-[#064e2b] transition-all cursor-pointer disabled:opacity-60"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                {pushEnabled ? (
+                  <BellRing className="w-4 h-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <Bell className="w-4 h-4 shrink-0 text-slate-400" />
+                )}
+                <span className="truncate">Notifications</span>
+              </span>
+              <span
+                className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                  pushEnabled
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : pushPermission === 'denied'
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {pushEnabled ? 'On' : pushPermission === 'denied' ? 'Blocked' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={logout}
               className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 transition-all cursor-pointer"
             >
@@ -204,6 +361,106 @@ export default function PortalLayout({ children, pageTitle, bgStyle = 'bg-[#f4f7
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Native Push Notification Bell & Popover */}
+            <div className="relative" ref={pushMenuRef}>
+              <button
+                type="button"
+                onClick={() => setPushMenuOpen((v) => !v)}
+                className="relative p-2 rounded-lg bg-white/12 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                aria-label="Push Notifications"
+                title={pushEnabled ? 'Push Notifications Active' : 'Enable Push Notifications'}
+              >
+                {pushPermission === 'denied' || !pushSupported ? (
+                  <BellOff className="w-4 h-4 text-emerald-200/80" />
+                ) : pushEnabled ? (
+                  <BellRing className="w-4 h-4 text-emerald-200" />
+                ) : (
+                  <Bell className="w-4 h-4 text-white" />
+                )}
+                {pushSupported && (
+                  <span
+                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[#064e2b] ${
+                      pushEnabled
+                        ? 'bg-emerald-400'
+                        : pushPermission === 'denied'
+                        ? 'bg-rose-400'
+                        : 'bg-amber-400 animate-pulse'
+                    }`}
+                  />
+                )}
+              </button>
+
+              {pushMenuOpen && (
+                <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white text-slate-800 shadow-xl border border-slate-200/90 p-4 z-50">
+                  <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">App Notifications</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Get instant alerts for new store assignments &amp; HFA decisions.
+                      </p>
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 ${
+                        pushEnabled
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : pushPermission === 'denied'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {pushEnabled ? 'Active' : pushPermission === 'denied' ? 'Blocked' : 'Off'}
+                    </span>
+                  </div>
+
+                  <div className="pt-3 space-y-2">
+                    {!pushSupported ? (
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {isIosDevice() && !isStandalonePwa()
+                          ? 'On iPhone/iPad, tap Share → "Add to Home Screen" and open KFC Auditor from your Home Screen to enable app notifications.'
+                          : 'Push notifications are not supported in this browser.'}
+                      </p>
+                    ) : pushPermission === 'denied' ? (
+                      <p className="text-xs text-rose-600 leading-relaxed">
+                        Notifications are blocked in your browser settings. Allow notifications for
+                        this site in your browser or phone settings, then refresh.
+                      </p>
+                    ) : pushEnabled ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleTestPush}
+                          disabled={pushBusy}
+                          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#064e2b] hover:bg-[#043d21] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{pushBusy ? 'Sending...' : 'Send Test Notification'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDisablePush}
+                          disabled={pushBusy}
+                          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <BellOff className="w-3.5 h-3.5" />
+                          <span>Turn Off Notifications</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleEnablePush}
+                        disabled={pushBusy}
+                        className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-[#064e2b] hover:bg-[#043d21] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <BellRing className="w-3.5 h-3.5" />
+                        <span>{pushBusy ? 'Enabling...' : 'Enable App Notifications'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => setShowProtocolModal(true)}
@@ -225,6 +482,45 @@ export default function PortalLayout({ children, pageTitle, bgStyle = 'bg-[#f4f7
 
         {/* Page Body */}
         <main className="flex-1 p-3 sm:p-6 max-w-6xl w-full mx-auto pb-24 lg:pb-8">
+          {pushSupported &&
+            !pushEnabled &&
+            pushPermission === 'default' &&
+            !pushBannerDismissed && (
+              <div className="mb-4 rounded-2xl bg-gradient-to-r from-[#064e2b] to-[#0a6b3c] text-white px-4 py-3 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                    <BellRing className="w-4 h-4 text-emerald-200" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold leading-snug">
+                      Turn on App Notifications
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-emerald-100/90 leading-snug">
+                      Receive instant alerts when HFA assigns a new store audit or updates an audit
+                      decision—even when the app is closed.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <button
+                    type="button"
+                    onClick={handleEnablePush}
+                    disabled={pushBusy}
+                    className="px-3.5 py-1.5 rounded-xl bg-white text-[#064e2b] hover:bg-emerald-50 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {pushBusy ? 'Enabling...' : 'Enable Alerts'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissPushBanner}
+                    className="p-1.5 rounded-lg text-emerald-100 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    aria-label="Dismiss notification prompt"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
           {children}
         </main>
 
