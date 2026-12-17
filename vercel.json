@@ -17,7 +17,7 @@
   ],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!icons/|assets/|sw\\.js|manifest\\.webmanifest|hfa-logo\\.png|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ]

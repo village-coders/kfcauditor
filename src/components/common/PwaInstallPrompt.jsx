@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Download, X, Share, PlusSquare, CheckCircle2, Smartphone } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Download, X, Share, PlusSquare, CheckCircle2, Smartphone, MoreVertical } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 
 const DISMISS_KEY = 'kfc_auditor_pwa_dismissed_at';
@@ -13,12 +13,13 @@ function isRunningStandalone() {
   );
 }
 
-function isIosSafari() {
+function isIosDevice() {
   if (typeof window === 'undefined') return false;
   const ua = window.navigator.userAgent || '';
-  const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
-  return isIos && isSafari;
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
 }
 
 function isRecentlyDismissed() {
@@ -33,7 +34,8 @@ function isRecentlyDismissed() {
 
 export default function PwaInstallPrompt() {
   const toast = useToast();
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const promptRef = useRef(typeof window !== 'undefined' ? window.__deferredPwaPrompt : null);
+  const [hasNativePrompt, setHasNativePrompt] = useState(Boolean(promptRef.current));
   const [showPopup, setShowPopup] = useState(false);
   const [iosMode, setIosMode] = useState(false);
   const [isInstalling, setIsInstalling] = useState(false);
@@ -41,17 +43,34 @@ export default function PwaInstallPrompt() {
   useEffect(() => {
     if (isRunningStandalone()) return;
 
+    const ios = isIosDevice();
+    setIosMode(ios);
+
+    const syncDeferredPrompt = () => {
+      if (window.__deferredPwaPrompt) {
+        promptRef.current = window.__deferredPwaPrompt;
+        setHasNativePrompt(true);
+        if (!isRecentlyDismissed()) {
+          setShowPopup(true);
+        }
+      }
+    };
+
     const handleBeforeInstall = (e) => {
       e.preventDefault();
-      setDeferredPrompt(e);
+      window.__deferredPwaPrompt = e;
+      promptRef.current = e;
+      setHasNativePrompt(true);
       if (!isRecentlyDismissed()) {
-        setTimeout(() => setShowPopup(true), 1200);
+        setTimeout(() => setShowPopup(true), 800);
       }
     };
 
     const handleAppInstalled = () => {
       setShowPopup(false);
-      setDeferredPrompt(null);
+      promptRef.current = null;
+      window.__deferredPwaPrompt = null;
+      setHasNativePrompt(false);
       try {
         localStorage.removeItem(DISMISS_KEY);
       } catch {
@@ -62,29 +81,39 @@ export default function PwaInstallPrompt() {
 
     const handleManualOpen = () => {
       if (isRunningStandalone()) return;
-      if (deferredPrompt || isIosSafari()) {
-        setShowPopup(true);
+      if (window.__deferredPwaPrompt) {
+        promptRef.current = window.__deferredPwaPrompt;
+        setHasNativePrompt(true);
       }
+      setShowPopup(true);
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('kfc-pwa-prompt-ready', syncDeferredPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
     window.addEventListener('kfc-open-pwa-install', handleManualOpen);
 
-    // iOS Safari fallback prompt (does not fire beforeinstallprompt)
-    let iosTimer = null;
-    if (isIosSafari() && !isRecentlyDismissed()) {
-      setIosMode(true);
-      iosTimer = setTimeout(() => setShowPopup(true), 1800);
+    // Check if early listener in main.jsx already captured the prompt
+    syncDeferredPrompt();
+
+    // Auto-show install guide after 1.8s if not dismissed (covers iOS Safari & browsers before native prompt)
+    let fallbackTimer = null;
+    if (!isRecentlyDismissed()) {
+      fallbackTimer = setTimeout(() => {
+        if (!isRunningStandalone()) {
+          setShowPopup(true);
+        }
+      }, 1800);
     }
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('kfc-pwa-prompt-ready', syncDeferredPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('kfc-open-pwa-install', handleManualOpen);
-      if (iosTimer) clearTimeout(iosTimer);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
     };
-  }, [deferredPrompt, toast]);
+  }, [toast]);
 
   const handleDismiss = () => {
     setShowPopup(false);
@@ -96,14 +125,17 @@ export default function PwaInstallPrompt() {
   };
 
   const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
+    const deferred = promptRef.current || window.__deferredPwaPrompt;
+    if (!deferred) return;
     setIsInstalling(true);
     try {
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
+      deferred.prompt();
+      const { outcome } = await deferred.userChoice;
       if (outcome === 'accepted') {
         setShowPopup(false);
-        setDeferredPrompt(null);
+        promptRef.current = null;
+        window.__deferredPwaPrompt = null;
+        setHasNativePrompt(false);
       } else {
         handleDismiss();
       }
@@ -116,7 +148,7 @@ export default function PwaInstallPrompt() {
 
   return (
     <div
-      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-3.5 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in"
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-3.5 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pwa-install-title"
@@ -144,7 +176,10 @@ export default function PwaInstallPrompt() {
                 <Smartphone className="w-3 h-3" />
                 Install App
               </span>
-              <h3 id="pwa-install-title" className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+              <h3
+                id="pwa-install-title"
+                className="text-base sm:text-lg font-extrabold tracking-tight leading-tight"
+              >
                 KFC Auditor
               </h3>
               <p className="text-[11px] text-emerald-100/90 mt-0.5">
@@ -169,35 +204,7 @@ export default function PwaInstallPrompt() {
             ))}
           </div>
 
-          {iosMode && !deferredPrompt ? (
-            <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 space-y-2 text-xs text-slate-700">
-              <div className="font-bold text-[#064e2b]">Install on iPhone / iPad:</div>
-              <div className="flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-[#064e2b] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                  1
-                </span>
-                <span>
-                  Tap the <Share className="w-3.5 h-3.5 inline mx-0.5 text-sky-600" /> <strong>Share</strong> button in Safari.
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-[#064e2b] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                  2
-                </span>
-                <span>
-                  Scroll and tap <PlusSquare className="w-3.5 h-3.5 inline mx-0.5 text-[#064e2b]" />{' '}
-                  <strong>Add to Home Screen</strong>.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleDismiss}
-                className="w-full mt-2 py-2.5 rounded-xl bg-[#064e2b] hover:bg-[#053e22] text-white font-bold text-xs cursor-pointer transition-colors"
-              >
-                Got It
-              </button>
-            </div>
-          ) : (
+          {hasNativePrompt ? (
             <div className="flex items-center gap-2.5 pt-1">
               <button
                 type="button"
@@ -214,6 +221,63 @@ export default function PwaInstallPrompt() {
               >
                 <Download className="w-4 h-4" />
                 <span>{isInstalling ? 'Installing...' : 'Install App'}</span>
+              </button>
+            </div>
+          ) : iosMode ? (
+            <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 space-y-2 text-xs text-slate-700">
+              <div className="font-bold text-[#064e2b]">Install on iPhone / iPad:</div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-[#064e2b] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                  1
+                </span>
+                <span>
+                  Tap the <Share className="w-3.5 h-3.5 inline mx-0.5 text-sky-600" />{' '}
+                  <strong>Share</strong> button in Safari.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-[#064e2b] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                  2
+                </span>
+                <span>
+                  Tap <PlusSquare className="w-3.5 h-3.5 inline mx-0.5 text-[#064e2b]" />{' '}
+                  <strong>Add to Home Screen</strong>.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismiss}
+                className="w-full mt-2 py-2.5 rounded-xl bg-[#064e2b] hover:bg-[#053e22] text-white font-bold text-xs cursor-pointer transition-colors"
+              >
+                Got It
+              </button>
+            </div>
+          ) : (
+            <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 space-y-2 text-xs text-slate-700">
+              <div className="font-bold text-[#064e2b]">How to Install KFC Auditor:</div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-[#064e2b] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                  1
+                </span>
+                <span>
+                  Click the browser menu <MoreVertical className="w-3.5 h-3.5 inline mx-0.5 text-slate-700" /> or the{' '}
+                  <strong>Install</strong> icon in the address bar.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-[#064e2b] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                  2
+                </span>
+                <span>
+                  Select <strong>Install KFC Auditor</strong> / <strong>Add to Home screen</strong>.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismiss}
+                className="w-full mt-2 py-2.5 rounded-xl bg-[#064e2b] hover:bg-[#053e22] text-white font-bold text-xs cursor-pointer transition-colors"
+              >
+                Got It
               </button>
             </div>
           )}

@@ -3,7 +3,7 @@
   "short_name": "KFC Auditor",
   "description": "Official Halal Food Authority (HFA) field audit portal for KFC restaurant inspections, checklists, and outcome sheets.",
   "id": "/",
-  "start_url": "/dashboard",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
