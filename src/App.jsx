@@ -12,6 +12,7 @@ import { ChecklistScreen } from './components/screens/ChecklistScreen';
 import { OutcomeSheetScreen } from './components/screens/OutcomeSheetScreen';
 import { FilteredAuditsScreen } from './components/screens/FilteredAuditsScreen';
 import { MapScreen } from './components/screens/MapScreen';
+import PwaInstallPrompt from './components/common/PwaInstallPrompt';
 
 function PortalScreenRouter() {
   const { activeScreen } = useAuditPortal();
@@ -127,6 +128,7 @@ export default function App() {
     <ToastProvider>
       <AuthProvider>
         <AppContent />
+        <PwaInstallPrompt />
       </AuthProvider>
     </ToastProvider>
   );

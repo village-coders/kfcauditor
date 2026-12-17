@@ -53,3 +53,23 @@ export async function apiRequest(path, options = {}) {
   }
   return data;
 }
+
+export async function uploadFileToS3(file, folder = 'outcome-sheets') {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('folder', folder);
+
+  const res = await fetch(`${API_BASE_URL}/uploads`, {
+    method: 'POST',
+    headers: {
+      ...getAuthHeaders()
+    },
+    body: formData
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Upload failed (HTTP ${res.status})`);
+  }
+  return data.data;
+}

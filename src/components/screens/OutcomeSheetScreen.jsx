@@ -19,6 +19,7 @@ import {
 import { useAuditPortal } from '../../context/AuditPortalContext';
 import { useToast } from '../../context/ToastContext';
 import { CHECKLIST_STEPS, SCORING_MATRIX } from '../../data/kfcAuditData';
+import { uploadFileToS3 } from '../../services/apiClient';
 
 /**
  * Reusable Touch & Mouse HTML5 Signature Pad matching #sketchpad and #Canvas1
@@ -306,22 +307,34 @@ export function OutcomeSheetScreen({ mode = 'add' }) {
   );
   const [fileError, setFileError] = useState('');
 
-  const handleFileChange = (slot, e) => {
+  const handleFileChange = async (slot, e) => {
     setFileError('');
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 500 * 1024) {
-      const msg = `"${file.name}" exceeds the maximum allowed size of 500KB.`;
+    if (file.size > 5 * 1024 * 1024) {
+      const msg = `"${file.name}" exceeds the maximum allowed size of 5MB.`;
       setFileError(msg);
       toast.error(msg, 'File Too Large');
       e.target.value = '';
       return;
     }
-    toast.success(`Attached "${file.name}" (${Math.round(file.size / 1024)} KB).`, 'File Attached');
-    setFiles((prev) => ({
-      ...prev,
-      [slot]: { name: file.name, sizeKB: Math.round(file.size / 1024) }
-    }));
+    try {
+      const uploaded = await uploadFileToS3(file, 'outcome-sheets');
+      toast.success(`Uploaded "${uploaded.name}" (${uploaded.sizeKB} KB) to AWS S3.`, 'File Uploaded');
+      setFiles((prev) => ({
+        ...prev,
+        [slot]: {
+          name: uploaded.name,
+          sizeKB: uploaded.sizeKB,
+          url: uploaded.url,
+          key: uploaded.key
+        }
+      }));
+    } catch (err) {
+      const msg = err.message || 'Could not upload file to AWS S3.';
+      setFileError(msg);
+      toast.error(msg, 'Upload Failed');
+    }
   };
 
   const handleSubmitOutcome = (e) => {
