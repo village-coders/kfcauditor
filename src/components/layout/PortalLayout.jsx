@@ -11,7 +11,8 @@ import {
   Menu,
   X,
   BookOpen,
-  UserCheck
+  UserCheck,
+  Download
 } from 'lucide-react';
 import { useAuditPortal } from '../../context/AuditPortalContext';
 import { useAuth } from '../../context/AuthContext';
@@ -121,6 +122,24 @@ export default function PortalLayout({ children, pageTitle, bgStyle = 'bg-[#f4f7
               <BookOpen className="w-4 h-4 shrink-0 text-emerald-600" />
               <span>KFC Audit Protocol</span>
             </button>
+
+            {!(
+              typeof window !== 'undefined' &&
+              (window.matchMedia?.('(display-mode: standalone)').matches ||
+                window.navigator.standalone === true)
+            ) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  window.dispatchEvent(new Event('kfc-open-pwa-install'));
+                }}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-emerald-700 hover:bg-emerald-50/80 transition-all cursor-pointer"
+              >
+                <Download className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span>Install App</span>
+              </button>
+            )}
 
             <button
               type="button"
