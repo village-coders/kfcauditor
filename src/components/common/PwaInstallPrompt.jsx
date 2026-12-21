@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Download, X, Share, PlusSquare, CheckCircle2, Smartphone, MoreVertical } from 'lucide-react';
+import { Download, X, Share, PlusSquare, Smartphone, MoreVertical } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 
 const DISMISS_KEY = 'kfc_auditor_pwa_dismissed_at';
@@ -191,19 +191,6 @@ export default function PwaInstallPrompt() {
 
         {/* Body */}
         <div className="p-5 space-y-4">
-          <div className="space-y-2 text-xs text-slate-600">
-            {[
-              'One-tap launch directly from your home screen',
-              'Full-screen app experience with fast on-site loading',
-              'Auto-saves checklist drafts while inspecting stores'
-            ].map((item) => (
-              <div key={item} className="flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span className="leading-snug">{item}</span>
-              </div>
-            ))}
-          </div>
-
           {hasNativePrompt ? (
             <div className="flex items-center gap-2.5 pt-1">
               <button
