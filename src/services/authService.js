@@ -54,7 +54,7 @@ export async function getAssignedStores(username) {
  * Authenticate auditor login against hfaKfc-Backend (/api/auth/login)
  * and verify the selected store is assigned for today's date.
  */
-export async function loginAuditor({ username, store, password, rememberPassword, recaptchaToken = '' }) {
+export async function loginAuditor({ username, store, password, rememberPassword, turnstileToken = '' }) {
   if (!username?.trim() || !store?.trim() || !password?.trim()) {
     return {
       success: false,
@@ -68,7 +68,7 @@ export async function loginAuditor({ username, store, password, rememberPassword
   try {
     const res = await apiRequest('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username: cleanUsername, password, recaptchaToken })
+      body: JSON.stringify({ username: cleanUsername, password, turnstileToken })
     });
     backendUser = res?.data || null;
   } catch (err) {

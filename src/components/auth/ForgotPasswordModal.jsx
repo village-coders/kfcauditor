@@ -58,7 +58,7 @@ export default function ForgotPasswordModal({ isOpen, onClose, initialUsername }
               <div className="p-3 bg-amber-50 rounded-lg border border-amber-200/60 text-[11px] text-amber-800 flex items-start gap-2">
                 <PhoneCall className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                 <span>
-                  For immediate support at store locations, reach the <strong>HFA Nigeria Quality Hotline</strong> or speak to the Regional Audit Lead.
+                  For immediate support at store locations, reach the <strong>HFA UK Quality Hotline</strong> or speak to the Regional Audit Lead.
                 </span>
               </div>
 

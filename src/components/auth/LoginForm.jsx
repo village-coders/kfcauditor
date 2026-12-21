@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { User, Store, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import InputField from '../common/InputField';
 import SelectField from '../common/SelectField';
+import TurnstileBox from '../common/TurnstileBox';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import { getAssignedStores, loginAuditor, getSavedCredentials } from '../../services/authService';
 import { useAuth } from '../../context/AuthContext';
@@ -27,6 +28,8 @@ export default function LoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   // Modals
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -136,6 +139,13 @@ export default function LoginForm() {
       return;
     }
 
+    if (import.meta.env.VITE_TURNSTILE_SITE_KEY && !turnstileToken) {
+      const captchaErr = 'Please complete the human verification before signing in.';
+      setGeneralError(captchaErr);
+      toast.error(captchaErr, 'Verification Required');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -143,7 +153,8 @@ export default function LoginForm() {
         username,
         store: selectedStore,
         password,
-        rememberPassword
+        rememberPassword,
+        turnstileToken
       });
 
       if (result.success) {
@@ -153,6 +164,7 @@ export default function LoginForm() {
         const errMsg = result.message || 'Authentication failed. Please verify your details.';
         setGeneralError(errMsg);
         toast.error(errMsg, 'Login Failed');
+        setTurnstileReset((k) => k + 1);
       }
     } catch {
       const netErr = 'A network error occurred while logging in. Please check your connection.';
@@ -334,6 +346,9 @@ export default function LoginForm() {
                 Forgot password?
               </button>
             </div>
+
+            {/* Cloudflare Turnstile Verification */}
+            <TurnstileBox onChange={setTurnstileToken} resetKey={turnstileReset} />
 
             {/* Primary Login Button */}
             <div className="pt-2">
